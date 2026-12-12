@@ -1,0 +1,166 @@
+import json
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from najjars_dent.ledger import Ledger, SheetChanged
+from najjars_dent.models import Entry, Payment
+
+
+class LedgerTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(TemporaryDirectory())
+        self.ledger = Ledger(Path(directory) / "ledger.sqlite3")
+        self.addCleanup(self.ledger.close)
+        self.doctor = self.ledger.open_doctor("Demo")
+        self.sheet = self.ledger.open_sheet(self.doctor.id, "2027-01")
+        self.first = self.ledger.revision(self.sheet)
+
+    def test_old_json_survives_edit_and_compression(self):
+        old_entry = {
+            "patient": "נועה",
+            "work": "Crown",
+            "date": "2027-01-03",
+            "extra": {"shade": "A2"},
+        }
+        with self.ledger.connection as db:
+            db.execute(
+                "UPDATE revisions SET entries = ? WHERE sheet_id = ? AND number = 1",
+                (json.dumps([old_entry]), self.sheet.id),
+            )
+        old = self.ledger.revision(self.sheet)
+        self.assertEqual(
+            old.entries[0].cells(), ("נועה", "Crown", "", "", "03/01/2027", "")
+        )
+        edited = replace(old.entries[0], exit_date="2027-01-06")
+        self.ledger.save(self.sheet, old, "Entry edited", entries=(edited,))
+
+        self.assertEqual(self.ledger.revision(self.sheet, 1), old)
+        saved = self.ledger.revision(self.sheet).entries[0]
+        self.assertEqual(saved, edited)
+        self.assertEqual(saved.extra, {"shade": "A2"})
+        types = self.ledger.connection.execute(
+            "SELECT typeof(entries) FROM revisions ORDER BY number"
+        )
+        self.assertEqual(types.fetchall(), [("text",), ("blob",)])
+
+    def test_each_edit_preserves_other_fields_and_previous_versions(self):
+        note = "מסירה ביום ראשון\nDelivery on Sunday"
+        payments = (
+            Payment(5000, "העברה בנקאית", "2027-01-05"),
+            Payment(2000, "Card", "2027-01-07"),
+        )
+        entries = (Entry("Demo", "כתר", price=10000),)
+        noted = self.ledger.save(self.sheet, self.first, "Note added", note=note)
+        paid = self.ledger.save(self.sheet, noted, "Payments added", payments=payments)
+        full = self.ledger.save(self.sheet, paid, "Entry added", entries=entries)
+
+        february = self.ledger.open_sheet(self.doctor.id, "2027-02")
+        blank = self.ledger.revision(february)
+        self.assertEqual(blank.entries, ())
+        self.assertEqual(blank.note, "")
+        self.assertEqual(blank.payments, ())
+
+        self.ledger.save(self.sheet, full, "Cleared", note="", payments=())
+
+        self.assertEqual(self.ledger.revision(self.sheet, 2).payments, ())
+        self.assertEqual(self.ledger.revision(self.sheet, 3).entries, ())
+        previous = self.ledger.revision(self.sheet, 4)
+        self.assertEqual(previous.note, note)
+        self.assertEqual(previous.payments, payments)
+        current = self.ledger.revision(self.sheet)
+        self.assertEqual(current.entries, entries)
+        self.assertEqual(current.note, "")
+        self.assertEqual(current.payments, ())
+
+    def test_unchanged_save_and_vat_preference_do_not_add_history(self):
+        preview = self.first.with_vat(1750)
+        saved = self.ledger.save(self.sheet, preview, "No changes", note="", entries=())
+        self.assertEqual(saved, self.first)
+        self.assertEqual(len(self.ledger.history(self.sheet)), 1)
+
+    def test_vat_rounds_once_on_net_then_payments_reduce_balance(self):
+        # 18% of 25 cents is 4.5 cents, rounded to 5 on the whole sheet.
+        entries = (Entry("A", "Work", price=1), Entry("B", "Work", price=24))
+        first = Payment(10, "Card", "2027-01-05")
+        second = Payment(23, "Cash", "2027-01-07")
+        sheet = replace(self.first, entries=entries, payments=(first,)).with_vat(1800)
+        self.assertEqual(sheet.vat_amount, 5)
+        self.assertEqual(sheet.total_with_vat, 30)
+        self.assertEqual(sheet.balance, 20)
+        overpaid = replace(sheet, payments=(first, second))
+        self.assertEqual(overpaid.paid, 33)
+        self.assertEqual(overpaid.balance, -3)
+        self.assertEqual(overpaid.with_vat(1000).balance, -5)
+
+    def test_stale_edit_cannot_overwrite_another_window(self):
+        other = Ledger(self.ledger.path)
+        self.addCleanup(other.close)
+        latest = other.save(self.sheet, self.first, "Note added", note="Keep this")
+        with self.assertRaises(SheetChanged):
+            self.ledger.save(self.sheet, self.first, "Note edited", note="Stale edit")
+        self.assertEqual(self.ledger.revision(self.sheet), latest)
+
+    def test_archive_survives_restart_and_restore_preserves_all_versions(self):
+        complete = self.ledger.save(
+            self.sheet,
+            self.first,
+            "Work recorded",
+            note="תודה",
+            entries=(Entry("Demo", "כתר", price=10000),),
+            payments=(Payment(5000, "Card", "2027-01-03"),),
+        )
+        february = self.ledger.open_sheet(self.doctor.id, "2027-02")
+        self.ledger.archive_doctor(self.doctor)
+
+        reopened = Ledger(self.ledger.path)
+        self.addCleanup(reopened.close)
+        self.assertEqual(reopened.doctors(), [])
+        self.assertEqual(reopened.doctors(archived=True), [self.doctor])
+        with self.assertRaisesRegex(ValueError, "Restore doctor"):
+            reopened.open_doctor("  DEMO ")
+        reopened.restore_doctor(self.doctor)
+
+        self.assertEqual(reopened.doctors(), [self.doctor])
+        self.assertEqual(reopened.doctors(archived=True), [])
+        self.assertEqual(reopened.sheets(self.doctor.id), [february, self.sheet])
+        self.assertEqual(reopened.revision(self.sheet), complete)
+        self.assertEqual(reopened.revision(self.sheet, 1), self.first)
+        self.assertEqual(len(reopened.history(self.sheet)), 2)
+
+    def test_stale_window_cannot_read_or_change_archived_data(self):
+        other = Ledger(self.ledger.path)
+        self.addCleanup(other.close)
+        other.archive_doctor(self.doctor)
+        for operation, args in (
+            (self.ledger.sheets, (self.doctor.id,)),
+            (self.ledger.open_sheet, (self.doctor.id, "2027-02")),
+            (self.ledger.history, (self.sheet,)),
+            (self.ledger.revision, (self.sheet,)),
+            (self.ledger.revision, (self.sheet, 1)),
+            (self.ledger.archive_doctor, (self.doctor,)),
+        ):
+            with (
+                self.subTest(operation=operation.__name__),
+                self.assertRaises(LookupError),
+            ):
+                operation(*args)
+        with self.assertRaises(LookupError):
+            self.ledger.save(self.sheet, self.first, "Stale edit", note="Stale")
+        other.restore_doctor(self.doctor)
+        self.assertEqual(other.sheets(self.doctor.id), [self.sheet])
+        self.assertEqual(other.revision(self.sheet), self.first)
+
+    def test_legacy_doctors_start_active(self):
+        # Reproduce the older schema on this test's disposable populated ledger.
+        with self.ledger.connection as db:
+            db.execute("ALTER TABLE doctors DROP COLUMN archived")
+        self.ledger.close()
+        upgraded = Ledger(self.ledger.path)
+        self.addCleanup(upgraded.close)
+        self.assertEqual(upgraded.doctors(), [self.doctor])
+        self.assertEqual(upgraded.sheets(self.doctor.id), [self.sheet])
+        self.assertEqual(upgraded.revision(self.sheet), self.first)
+        upgraded.archive_doctor(self.doctor)
+        self.assertEqual(upgraded.doctors(archived=True), [self.doctor])
