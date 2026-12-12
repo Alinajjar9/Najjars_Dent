@@ -1,0 +1,110 @@
+name: Package Windows
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [closed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      revision: ${{ steps.revision.outputs.revision }}
+    steps:
+      # Use only commits from main for the write-enabled job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || 'main' }}
+          fetch-depth: 0
+          persist-credentials: ${{ github.event_name == 'pull_request_target' }}
+
+      - name: Install uv
+        if: github.event_name == 'pull_request_target'
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.15"
+          require-checksums: true
+
+      - name: Select build revision
+        id: revision
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [[ -n "$PR_NUMBER" ]]; then
+            bash .github/scripts/bump-version.sh "$PR_NUMBER"
+          else
+            printf 'revision=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+  package:
+    needs: version
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.revision }}
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.15"
+          require-checksums: true
+
+      - name: Install Python and dependencies
+        run: |
+          uv python install
+          uv sync --locked --group packaging
+
+      - name: Run tests
+        run: uv run --locked --group packaging python -m unittest discover -s tests -v
+
+      - name: Build Windows app
+        id: build
+        run: |
+          uv run --locked --group packaging pyinstaller --noconfirm --clean NajjarDent.spec
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = uv version --short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Check packaged app startup
+        run: |
+          $exe = Get-Item dist/NajjarDent/NajjarDent.exe
+          if ($exe.VersionInfo.ProductVersion -ne $env:APP_VERSION) {
+            throw "The executable does not report version $env:APP_VERSION."
+          }
+          $app = Start-Process -FilePath $exe.FullName -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(30)
+            do {
+              $app.Refresh()
+              if ($app.HasExited) { throw "Najjar Dent exited during startup ($($app.ExitCode))." }
+              if ($app.MainWindowTitle -like 'Najjar Dent*') { break }
+              Start-Sleep -Milliseconds 250
+            } while ((Get-Date) -lt $deadline)
+            if ($app.MainWindowTitle -notlike 'Najjar Dent*') {
+              throw "The Najjar Dent window did not open."
+            }
+          } finally {
+            if (-not $app.HasExited) { Stop-Process -InputObject $app }
+          }
+        env:
+          APP_VERSION: ${{ steps.build.outputs.version }}
+
+      - name: Upload Windows ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: NajjarDent-${{ steps.build.outputs.version }}-windows-x64
+          path: dist/NajjarDent/
+          if-no-files-found: error
+          overwrite: true

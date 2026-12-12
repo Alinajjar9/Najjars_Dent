@@ -10,6 +10,18 @@ Install Python 3.14 and `uv`, then run this command from the project directory.
 uv run najjars-dent
 ```
 
+## Windows package
+
+On GitHub, open **Actions → Package Windows** and select a successful run. Download the `NajjarDent-<version>-windows-x64` artifact, extract the full ZIP, and open `NajjarDent.exe`. Keep the executable and its `_internal` folder together. Python is bundled with the app.
+
+Each pull request merged into `main` bumps the minor version (for example, `0.1.0` to `0.2.0`) in `pyproject.toml` and `uv.lock`, then builds that version. The version job needs GitHub Actions to be allowed to push its commit to `main`. For a build at the current version, choose **Run workflow** on `main`.
+
+To build locally on Windows with `uv`, run this from the project directory. The package is written to `dist/NajjarDent/`.
+
+```powershell
+uv run --locked --group packaging pyinstaller --noconfirm --clean NajjarDent.spec
+```
+
 ## Use the ledger
 
 1. On **Doctors**, select a doctor and choose **Open doctor**, or choose **Add doctor**. **Archive doctor** hides a doctor after you type the exact name. To bring back all their months and history, choose **Archived doctors**, select the name and click **Restore doctor**.
