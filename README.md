@@ -1,5 +1,7 @@
 # Najjar Dent
 
+[![Tests on main](https://github.com/Alinajjar9/Najjars_Dent/actions/workflows/tests.yml/badge.svg?branch=main&event=push)](https://github.com/Alinajjar9/Najjars_Dent/actions/workflows/tests.yml)
+
 A local PySide6 desktop app for monthly dental lab worksheets. Each sheet belongs to one doctor and one calendar month.
 
 ## Run
@@ -80,5 +82,7 @@ The package lives in `src/najjars_dent/`.
 - `pdf.py` draws the report and handles page breaks. The logos and stylesheet live in `assets/`.
 
 ## Tests
+
+GitHub runs the suite on each branch push and when a pull request opens, reopens or receives new commits. Open **Checks → Test Python 3.14** on a PR or **Actions → Tests** in the repository to see the result. The run summary lists failures and skipped tests. Choose **Run workflow** to test a branch manually.
 
 Run `uv run python -m unittest discover -s tests -v`. The tests use temporary databases and settings. The color rendering test uses Poppler’s `pdftoppm` when available.
