@@ -14,9 +14,11 @@ uv run najjars-dent
 
 ## Windows package
 
-On GitHub, open **Actions → Package Windows** and select a successful run. Download the `NajjarDent-<version>-windows-x64` artifact, extract the full ZIP, and open `NajjarDent.exe`. Keep the executable and its `_internal` folder together. Python is bundled with the app.
+Open the [latest GitHub release](https://github.com/Alinajjar9/Najjars_Dent/releases/latest) and download `NajjarDent-<version>-windows-x64.zip` under **Assets**. Extract the full ZIP and open `NajjarDent.exe`. Keep the executable and its `_internal` folder together. Python is bundled with the app.
 
-Each pull request merged into `main` bumps the minor version (for example, `0.1.0` to `0.2.0`) in `pyproject.toml` and `uv.lock`, then builds that version. The version job needs GitHub Actions to be allowed to push its commit to `main`. For a build at the current version, choose **Run workflow** on `main`.
+Each pull request merged into `main` bumps the minor version (for example, `0.1.0` to `0.2.0`) in `pyproject.toml` and `uv.lock`. After the Windows tests and startup check pass, **Package Windows** publishes the ZIP under a tag such as `v0.2.0`. GitHub Actions needs permission to push the version commit to `main` and create the tag and release.
+
+To publish the current version, choose **Actions → Package Windows → Run workflow** on `main` with **Publish the Windows ZIP to GitHub Releases** checked. Each version tag identifies one commit. For a test build, clear the checkbox and download the ZIP from the run's **Artifacts** section.
 
 To build locally on Windows with `uv`, run this from the project directory. The package is written to `dist/NajjarDent/`.
 
