@@ -13,7 +13,10 @@ dependencies = ["PySide6-Essentials>=6.10.2,<7"]
 najjars-dent = "najjars_dent:main"
 
 [dependency-groups]
-packaging = ["pyinstaller==6.22.3"]
+packaging = [
+    "pyinstaller==6.22.3",
+    "pillow; sys_platform == 'win32'",  # PyInstaller converts the PNG to a Windows icon.
+]
 
 [build-system]
 requires = ["uv_build>=0.13.13,<0.14.0"]
