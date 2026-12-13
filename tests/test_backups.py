@@ -42,25 +42,33 @@ class BackupTests(unittest.TestCase):
         return restore_backup(self.path, self.db, source)
 
     def test_restore_saves_the_current_ledger_and_can_be_undone(self):
+        self.ledger.set_month_status(self.sheet.doctor_id, "2027-02", "paid")
         create_backup(self.path, self.manual)
         original = self.manual.read_bytes()
+        self.ledger.set_month_status(self.sheet.doctor_id, "2027-02", None)
         newer = self.ledger.save(self.sheet, self.saved, "Edited", note="Newer")
         other = self.ledger.open_doctor("Other")
         self.ledger.archive_doctor(other)
 
         recovery = self.restore(self.manual)
+        self.assertEqual(
+            self.ledger.month_statuses(self.sheet.doctor_id), {"2027-02": "paid"}
+        )
         self.assertEqual(self.ledger.revision(self.sheet), self.saved)
         self.assertEqual(self.ledger.doctors(archived=True), [])
         self.assertEqual(self.manual.read_bytes(), original)
         self.restore(recovery)
+        self.assertEqual(self.ledger.month_statuses(self.sheet.doctor_id), {})
         self.assertEqual(self.ledger.revision(self.sheet), newer)
         self.assertEqual(self.ledger.doctors(archived=True), [other])
         self.assertEqual(len(self.ledger.history(self.sheet)), 3)
 
     def test_legacy_metadata_restored_without_importing_triggers(self):
         create_backup(self.path, self.manual)
+        self.ledger.set_month_status(self.sheet.doctor_id, self.sheet.period, "paid")
         with closing(sqlite3.connect(self.manual)) as old:
             old.executescript("""
+                DROP TABLE month_statuses;
                 ALTER TABLE doctors DROP COLUMN archived;
                 ALTER TABLE sheets ADD COLUMN column_layout TEXT;
                 ALTER TABLE revisions ADD COLUMN vat_rate INTEGER;
@@ -70,6 +78,7 @@ class BackupTests(unittest.TestCase):
                 BEGIN SELECT RAISE(ABORT, 'unexpected trigger'); END;
             """)
         self.restore(self.manual)
+        self.assertEqual(self.ledger.month_statuses(self.sheet.doctor_id), {})
         self.assertEqual(self.ledger.revision(self.sheet, 1).entries, ())
         row = self.db.execute(
             "SELECT vat_rate FROM revisions WHERE number=1"
@@ -79,6 +88,17 @@ class BackupTests(unittest.TestCase):
             self.db.execute("SELECT column_layout FROM sheets").fetchone(), ("[]",)
         )
         self.ledger.save(self.sheet, self.saved, "Edited", note="Still writable")
+
+    def test_invalid_month_status_does_not_replace_ledger(self):
+        create_backup(self.path, self.manual)
+        with closing(sqlite3.connect(self.manual)) as db, db:
+            db.execute(
+                "INSERT INTO month_statuses VALUES (?, '2027-13', 'paid')",
+                (self.sheet.doctor_id,),
+            )
+        with self.assertRaises(sqlite3.DataError):
+            self.restore(self.manual)
+        self.assertEqual(self.ledger.revision(self.sheet), self.saved)
 
     def test_bad_or_missing_source_does_not_change_live_records(self):
         broken = self.path.with_name("broken.sqlite3")

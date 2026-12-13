@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import APP_VERSION
 from ..ledger import Ledger, SheetChanged
 from ..models import Doctor, Entry, Payment, Revision, Sheet
 from ..pdf import export_pdf
@@ -44,7 +45,7 @@ class MainWindow(QMainWindow):
         self.doctor: Doctor | None = None
         self.sheet: Sheet | None = None
         self.revision: Revision | None = None
-        self.setWindowTitle("Najjar Dent | Dental Lab Ledger")
+        self.setWindowTitle(f"Najjar Dent v{APP_VERSION} | Dental Lab Ledger")
         self.setMinimumSize(820, 620)
         self.resize(1180, 760)
 
@@ -103,6 +104,7 @@ class MainWindow(QMainWindow):
         self.doctors.doctors.itemActivated.connect(self.open_doctor)
         self.months.back_button.clicked.connect(self.show_doctors)
         self.months.month_selected.connect(self.open_month)
+        self.months.status_requested.connect(self.set_month_status)
         self.worksheet.back_button.clicked.connect(self.back_to_months)
 
         self.worksheet.note_button.clicked.connect(lambda: open_editor(self, "note"))
@@ -142,6 +144,7 @@ class MainWindow(QMainWindow):
     def _show_months(self, doctor: Doctor, year: int | None = None) -> None:
         try:
             sheets = self.ledger.sheets(doctor.id)
+            statuses = self.ledger.month_statuses(doctor.id)
         except (sqlite3.Error, LookupError) as error:
             QMessageBox.warning(self, "Couldn’t load worksheets", str(error))
             return
@@ -151,12 +154,22 @@ class MainWindow(QMainWindow):
         self.sheet = None
         self.revision = None
         self.add_shortcut.setEnabled(False)
-        self.months.show_doctor(doctor, sheets, year)
+        self.months.show_doctor(doctor, sheets, year, statuses)
         self.pages.setCurrentWidget(self.months)
 
+    def set_month_status(self, period: str, status: str | None) -> None:
+        if self.doctor is None or self.pages.currentWidget() is not self.months:
+            return
+        try:
+            self.ledger.set_month_status(self.doctor.id, period, status)
+        except (sqlite3.Error, LookupError, ValueError) as error:
+            QMessageBox.warning(self, "Couldn’t save month color", str(error))
+            return
+        self._show_months(self.doctor, self.months.year.value())
+
     def back_to_months(self) -> None:
-        if self.doctor is not None:
-            self._show_months(self.doctor, self.months.year.value())
+        if self.doctor is not None and self.sheet is not None:
+            self._show_months(self.doctor, int(self.sheet.period[:4]))
 
     def add_doctor(self) -> None:
         dialog = DoctorDialog(self)

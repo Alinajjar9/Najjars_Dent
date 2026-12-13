@@ -25,6 +25,15 @@ QLabel#fieldLabel { font-weight: 600; }
 QLabel#muted, QLabel#emptyMessage, QLabel#worksheetDoctor { color: @muted@; }
 QLabel#worksheetDoctor, QLabel#savedStatus, QLabel#worksheetSummary { font-size: 12px; }
 QLabel#emptyMessage { padding: 21px 16px; }
+QLabel#archiveBanner {
+    background: @yellow-tint@;
+    color: @yellow-text@;
+    border-bottom: 1px solid @yellow-border@;
+    border-top-left-radius: 11px;
+    border-top-right-radius: 11px;
+    font-weight: 600;
+    padding: 9px 16px;
+}
 QLabel#savedStatus { color: @muted@; }
 QLabel#worksheetSummary { font-weight: 600; }
 QLabel#error, QLabel#dangerTitle { color: @danger-text@; }
@@ -57,10 +66,27 @@ QPushButton#quietDanger:enabled { color: @danger-text@; }
 QPushButton#quietDanger:enabled:hover { background: @danger-tint@; border-color: @danger-text@; }
 QPushButton#danger:enabled { background: @danger@; color: #ffffff; border-color: @danger@; }
 QPushButton#danger:enabled:hover { background: @danger-hover@; border-color: @danger-hover@; }
-QPushButton#monthTile { min-height: 46px; text-align: left; padding-left: 13px; }
+QPushButton#monthTile { min-height: 19px; text-align: left; padding: 10px 10px 40px 13px; }
 QPushButton#monthTile[saved="true"] { background: @accent-tint@; border-color: @border-hover@; color: @accent-text@; }
-QPushButton#monthTile[saved="true"]:hover { background: @accent-tint-hover@; border-color: @focus@; }
-QPushButton#monthTile:focus { border-color: @focus@; }
+QPushButton#monthTile[saved="true"][status=""]:hover { background: @accent-tint-hover@; }
+QPushButton#monthTile[status="unpaid"] { background: @red-tint@; border-color: @red-border@; color: @red-text@; }
+QPushButton#monthTile[status="partial"] { background: @yellow-tint@; border-color: @yellow-border@; color: @yellow-text@; }
+QPushButton#monthTile[status="paid"] { background: @green-tint@; border-color: @green-border@; color: @green-text@; }
+QPushButton#monthTile[status]:hover, QPushButton#monthTile[status]:focus { border-color: @focus@; }
+QPushButton#monthColor {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    color: @muted@;
+    font-size: 12px;
+    padding: 3px 20px 3px 5px;
+    min-height: 17px;
+}
+QPushButton#monthColor::menu-indicator { image: url("@chevron@"); width: 10px; height: 10px; subcontrol-position: center right; right: 5px; }
+QPushButton#monthColor[unmarked="true"] { min-width: 30px; max-width: 30px; padding: 3px 0; }
+QPushButton#monthColor[unmarked="true"]::menu-indicator { subcontrol-position: center; right: 0; width: 14px; height: 14px; }
+QPushButton#monthColor:hover, QPushButton#monthColor:pressed, QPushButton#monthColor:focus { background: @surface@; border-color: @border-hover@; }
+QLabel#savedMark { font-size: 15px; font-weight: 700; color: @accent-text@; min-height: 25px; }
 
 QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox { selection-background-color: @accent-tint@; selection-color: @accent-text@; }
 QLineEdit:hover:enabled, QPlainTextEdit:hover:enabled, QSpinBox:hover:enabled, QDoubleSpinBox:hover:enabled { border-color: @border-hover@; }

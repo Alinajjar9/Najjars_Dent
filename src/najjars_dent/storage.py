@@ -13,8 +13,14 @@ REQUIRED_COLUMNS = {
     "sheets": {"id", "doctor_id", "period"},
     "revisions": {"sheet_id", "number", "saved_at", "action", "entries"},
 }
+MONTH_STATUSES = ("unpaid", "partial", "paid")
 # Bound decompression of a single version from a damaged or imported file.
 MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024
+
+
+def validate_period(period: str) -> None:
+    if date.fromisoformat(f"{period}-01").isoformat()[:7] != period:
+        raise ValueError("Choose a calendar month in YYYY-MM format.")
 
 
 def _check_contents(revision: Revision) -> None:
@@ -120,7 +126,10 @@ def validate_database(
     tables = {
         row[0] for row in query("SELECT name FROM sqlite_schema WHERE type='table'")
     }
-    for table, required in REQUIRED_COLUMNS.items():
+    required_columns = REQUIRED_COLUMNS.copy()
+    if "month_statuses" in tables:
+        required_columns["month_statuses"] = {"doctor_id", "period", "status"}
+    for table, required in required_columns.items():
         columns = {row[1] for row in query(f"PRAGMA table_info({table})")}
         if table not in tables or not required <= columns:
             raise sqlite3.DataError(f"Missing or incomplete ledger table ({table}).")
@@ -142,10 +151,19 @@ def validate_database(
         ):
             raise sqlite3.DataError("Invalid doctor record.")
 
-    for (period,) in query("SELECT DISTINCT period FROM sheets"):
+    periods = "SELECT DISTINCT period FROM sheets"
+    if "month_statuses" in tables:
+        periods += " UNION SELECT period FROM month_statuses"
+        for (status,) in query("SELECT DISTINCT status FROM month_statuses"):
+            if status not in MONTH_STATUSES:
+                raise sqlite3.DataError("Invalid monthly payment status.")
+        if query(
+            "SELECT doctor_id FROM month_statuses EXCEPT SELECT id FROM doctors"
+        ).fetchone():
+            raise sqlite3.DataError("A monthly payment status has no matching doctor.")
+    for (period,) in query(periods):
         try:
-            if date.fromisoformat(f"{period}-01").isoformat()[:7] != period:
-                raise ValueError
+            validate_period(period)
         except ValueError:
             raise sqlite3.DataError("Invalid worksheet month.") from None
 

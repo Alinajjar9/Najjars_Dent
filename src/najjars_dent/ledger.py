@@ -5,17 +5,29 @@ import secrets
 import sqlite3
 import unicodedata
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from .backups import backup_folder, create_backup, dated_path
 from .models import Doctor, Entry, Payment, Revision, RevisionInfo, Sheet
 from .storage import (
+    MONTH_STATUSES,
     decode_revision,
     decode_revision_info,
     encode_snapshot,
     validate_database,
+    validate_period,
 )
+
+# A manual mark can exist before a worksheet is opened for that month.
+_CREATE_MONTH_STATUSES = """
+    CREATE TABLE month_statuses (
+        doctor_id INTEGER NOT NULL REFERENCES doctors(id) ON DELETE CASCADE,
+        period TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('unpaid', 'partial', 'paid')),
+        PRIMARY KEY (doctor_id, period)
+    )
+"""
 
 # Check visibility in the same query as the read, including for stale windows.
 _ACTIVE_REVISIONS = """
@@ -61,17 +73,24 @@ class Ledger:
 
     def _upgrade_schema(self) -> None:
         columns = self.connection.execute("PRAGMA table_info(doctors)")
-        if any(row[1] == "archived" for row in columns):
+        has_archive = any(row[1] == "archived" for row in columns)
+        has_statuses = self.connection.execute(
+            "PRAGMA table_info(month_statuses)"
+        ).fetchone()
+        if has_archive and has_statuses:
             return
         with self.connection:
             self.connection.execute("BEGIN IMMEDIATE")
             create_backup(
                 self.path, dated_path(backup_folder(self.path), "before-upgrade")
             )
-            self.connection.execute(
-                "ALTER TABLE doctors ADD COLUMN archived INTEGER NOT NULL "
-                "DEFAULT 0 CHECK (archived IN (0, 1))"
-            )
+            if not has_archive:
+                self.connection.execute(
+                    "ALTER TABLE doctors ADD COLUMN archived INTEGER NOT NULL "
+                    "DEFAULT 0 CHECK (archived IN (0, 1))"
+                )
+            if not has_statuses:
+                self.connection.execute(_CREATE_MONTH_STATUSES)
 
     def _create_schema(self) -> None:
         with self.connection:
@@ -98,6 +117,7 @@ class Ledger:
                     PRIMARY KEY (sheet_id, number)
                 );
             """)
+            self.connection.execute(_CREATE_MONTH_STATUSES)
 
     def close(self) -> None:
         self.connection.close()
@@ -200,16 +220,46 @@ class Ledger:
             raise LookupError("This doctor is unavailable or archived.")
         return [Sheet(*row) for row in rows if row[0] is not None]
 
+    def month_statuses(self, doctor_id: int) -> dict[str, str]:
+        rows = self.connection.execute(
+            "SELECT m.period, m.status FROM doctors AS d "
+            "LEFT JOIN month_statuses AS m ON m.doctor_id = d.id "
+            "WHERE d.id = ? AND d.archived = 0",
+            (doctor_id,),
+        ).fetchall()
+        if not rows:
+            raise LookupError("This doctor is unavailable or archived.")
+        return {period: status for period, status in rows if period is not None}
+
+    def _begin_month_edit(self, doctor_id: int, period: str) -> None:
+        validate_period(period)
+        self.connection.execute("BEGIN IMMEDIATE")
+        active = self.connection.execute(
+            "SELECT 1 FROM doctors WHERE id = ? AND archived = 0", (doctor_id,)
+        ).fetchone()
+        if not active:
+            raise LookupError("This doctor is unavailable or archived.")
+
+    def set_month_status(self, doctor_id: int, period: str, status: str | None) -> None:
+        if status is not None and status not in MONTH_STATUSES:
+            raise ValueError("Choose a valid payment status.")
+        with self.connection as db:
+            self._begin_month_edit(doctor_id, period)
+            if status is None:
+                db.execute(
+                    "DELETE FROM month_statuses WHERE doctor_id = ? AND period = ?",
+                    (doctor_id, period),
+                )
+            else:
+                db.execute(
+                    "INSERT INTO month_statuses (doctor_id, period, status) VALUES (?, ?, ?) "
+                    "ON CONFLICT(doctor_id, period) DO UPDATE SET status = excluded.status",
+                    (doctor_id, period, status),
+                )
+
     def open_sheet(self, doctor_id: int, period: str) -> Sheet:
-        if date.fromisoformat(f"{period}-01").isoformat()[:7] != period:
-            raise ValueError("Choose a calendar month in YYYY-MM format.")
         with self.connection:
-            self.connection.execute("BEGIN IMMEDIATE")
-            active = self.connection.execute(
-                "SELECT 1 FROM doctors WHERE id = ? AND archived = 0", (doctor_id,)
-            ).fetchone()
-            if not active:
-                raise LookupError("This doctor is unavailable or archived.")
+            self._begin_month_edit(doctor_id, period)
             result = self.connection.execute(
                 "INSERT INTO sheets (id, doctor_id, period) VALUES (?, ?, ?) "
                 "ON CONFLICT(doctor_id, period) DO NOTHING",

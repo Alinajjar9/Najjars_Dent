@@ -12,7 +12,7 @@ from PySide6.QtCore import QLockFile, QStandardPaths
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from . import ASSETS
+from . import APP_VERSION, ASSETS
 from .backups import backup_folder, dated_path, restore_backup, sync_folder
 from .ledger import Ledger
 from .ui.backups import BACKUP_ERRORS, busy_cursor, choose_restore
@@ -22,6 +22,7 @@ from .ui.main_window import MainWindow
 def create_application() -> QApplication:
     app = QApplication(sys.argv)
     app.setApplicationName("Najjar Dent")
+    app.setApplicationVersion(APP_VERSION)
     app.setStyle("Fusion")
     app.setWindowIcon(QIcon(str(ASSETS / "tooth.png")))
     return app

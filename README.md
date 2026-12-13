@@ -30,7 +30,8 @@ uv run --locked --group packaging pyinstaller --noconfirm --clean NajjarDent.spe
 
 1. On **Doctors**, select a doctor and choose **Open doctor**, or choose **Add doctor**. **Archive doctor** hides a doctor after you type the exact name. To bring back all their months and history, choose **Archived doctors**, select the name and click **Restore doctor**.
    To remove an archived doctor, select **Archived doctors → Delete permanently** and type the name again exactly as shown. This deletes their worksheets, entries, history, notes, payments and pending drafts, then compacts the database to reclaim space. You can reuse the name for a new, empty record. Existing backups, separately retained draft copies and exported PDFs may still contain the old data.
-2. Select a year and month. An empty month creates a new worksheet. A saved month opens where you left off.
+2. Select a year, then click a month to open its worksheet. A check mark means the worksheet is saved.
+   To mark payment status manually, use the dropdown arrow on the month or right-click the tile. Choose red for **Not paid yet**, yellow for **Partially paid**, green for **Fully paid**, or **Clear color**. Each color belongs to one doctor and month. Choosing a color leaves the worksheet and payments unchanged, and recording a payment leaves the color unchanged.
 3. **Add entry** opens the same six fields on every sheet. Enter the patient, work type, number of teeth, net price, entry date and exit date. You can mix Hebrew and English, write several lines of work, and enter a tooth count like `1 + 1`. Both dates are optional and use `DD/MM/YYYY`. Older worksheets show the original date as the entry date.
 4. Double-click an entry to edit it, or select it and choose **Edit** or **Remove**.
 5. **Add note** saves a message for that month. **Edit note** lets you change it or clear it. It appears before the totals in the PDF.
@@ -61,7 +62,7 @@ The ledger, drafts, backups and PDFs contain private data. The app does not encr
 - On Linux the ledger normally lives at `~/.local/share/Najjar Dent/ledger.sqlite3`. One app window can open the ledger at a time. Each changed worksheet save creates a compressed version in SQLite. Older JSON versions are still readable.
 - As you type, the form saves a local draft in `drafts/` about every 0.4 seconds. Reopen the same month after an interruption to resume it. A sudden shutdown can still lose the last keystrokes. If the worksheet changed, use **Show Details** to review your text and keep a separate copy before continuing.
 - For a ledger with doctors, Najjar Dent checks for changes every five seconds and again on exit. It verifies the backup before replacing `backups/latest.sqlite3` and keeps the first backup from each of the last seven backup days. A configured second drive gets the same rotation. The app keeps manual, pre-upgrade and pre-restore copies separately.
-- A ledger backup includes active and archived doctors, all worksheets, history, notes and payments. Preferences, drafts and exported PDFs live separately. Check the VAT rate in Settings after moving to another computer, since the current rate applies to every month.
+- A ledger backup includes active and archived doctors, month colors, all worksheets, history, notes and payments. Preferences, drafts and exported PDFs live separately. Check the VAT rate in Settings after moving to another computer, since the current rate applies to every month.
 
 ### Recover the whole ledger
 

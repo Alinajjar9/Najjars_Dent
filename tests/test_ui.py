@@ -4,6 +4,7 @@ import os
 import shutil
 import sqlite3
 import subprocess
+import tomllib
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,7 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from najjars_dent.ledger import Ledger
-from najjars_dent.models import DEFAULT_VAT_RATE, Entry, Payment
+from najjars_dent.models import DEFAULT_VAT_RATE, MONTH_NAMES, Entry, Payment
 from najjars_dent.pdf import export_pdf
 from najjars_dent.preferences import Preferences
 from najjars_dent.ui.dialogs import ArchiveDoctorDialog, DeleteDoctorDialog, EntryDialog
@@ -57,6 +58,81 @@ class DesktopTests(unittest.TestCase):
         return Preferences(
             QSettings(str(self.root / "settings.ini"), QSettings.Format.IniFormat)
         )
+
+    def test_month_tiles_show_calendar_numbers_and_both_names(self):
+        self.window.back_to_months()
+        self.assertEqual(
+            [tile.text() for tile in self.window.months.month_buttons],
+            [
+                f"{number}. {english} / {hebrew}"
+                for number, (english, hebrew) in enumerate(MONTH_NAMES, 1)
+            ],
+        )
+
+    def test_month_color_dropdown_is_manual_and_separate_from_opening_a_sheet(self):
+        self.window.back_to_months()
+        months = self.window.months
+        january, february = months.month_buttons[:2]
+        self.assertTrue(january.saved_mark.isVisible())
+        self.assertFalse(february.saved_mark.isVisible())
+        self.assertEqual(february.picker.text(), "")
+        self.assertFalse(february.clear_color.isEnabled())
+        for key, title in (
+            ("unpaid", "Not paid yet"),
+            ("partial", "Partially paid"),
+            ("paid", "Fully paid"),
+        ):
+            february.choices[key].trigger()
+            self.assertEqual(february.property("status"), key)
+            self.assertEqual(february.picker.text(), title)
+            self.assertEqual(
+                self.ledger.month_statuses(self.doctor.id), {"2027-02": key}
+            )
+            self.assertIs(self.window.pages.currentWidget(), months)
+            self.assertFalse(february.saved_mark.isVisible())
+        months.next_year.click()
+        self.assertEqual(february.picker.text(), "")
+        months.previous_year.click()
+        self.assertEqual(february.picker.text(), "Fully paid")
+        february.click()
+        self.assertEqual(self.window.sheet.period, "2027-02")
+        self.window.save_revision(
+            "Payment added", payments=(Payment(100, "Cash", "2027-02-01"),)
+        )
+        self.window.back_to_months()
+        self.assertEqual(february.picker.text(), "Fully paid")
+        self.assertTrue(february.saved_mark.isVisible())
+        february.clear_color.trigger()
+        self.assertEqual(february.picker.text(), "")
+        self.assertTrue(february.saved_mark.isVisible())
+        self.assertEqual(self.ledger.month_statuses(self.doctor.id), {})
+
+    def test_failed_color_change_keeps_the_saved_mark(self):
+        self.window.back_to_months()
+        tile = self.window.months.month_buttons[0]
+        tile.choices["unpaid"].trigger()
+        with (
+            patch.object(self.ledger, "set_month_status", side_effect=sqlite3.Error()),
+            patch.object(QMessageBox, "warning") as warning,
+        ):
+            tile.choices["paid"].trigger()
+        warning.assert_called_once()
+        self.assertEqual(tile.picker.text(), "Not paid yet")
+        self.assertEqual(
+            self.ledger.month_statuses(self.doctor.id), {"2027-01": "unpaid"}
+        )
+
+    def test_archive_banner_is_only_visible_in_the_archive_even_when_empty(self):
+        self.window.show_doctors()
+        page = self.window.doctors
+        self.assertFalse(page.archive_banner.isVisible())
+        page.toggle_archive_button.click()
+        self.assertTrue(page.archive_banner.isVisible())
+        self.ledger.archive_doctor(self.doctor)
+        self.window.show_doctors(archived=True)
+        self.assertTrue(page.archive_banner.isVisible())
+        page.toggle_archive_button.click()
+        self.assertFalse(page.archive_banner.isVisible())
 
     def test_permanent_delete_requires_a_second_exact_name_and_cleans_up(self):
         sheet = self.window.sheet
@@ -105,6 +181,15 @@ class DesktopTests(unittest.TestCase):
         self.assertTrue(page.archived)
         self.assertTrue(page.empty_message.isVisible())
         self.assertFalse(page.delete_button.isEnabled())
+
+    def test_title_and_settings_show_the_project_version(self):
+        project = Path(__file__).resolve().parents[1] / "pyproject.toml"
+        with project.open("rb") as file:
+            version = tomllib.load(file)["project"]["version"]
+        expected = f"Najjar Dent v{version}"
+        self.assertIn(expected, self.window.windowTitle())
+        dialog = SettingsDialog(self.window, self.prefs, self.ledger.path)
+        self.assertEqual(dialog.version_label.text(), expected)
 
     def test_theme_immediate_and_pdf_preferences_saved_separately(self):
         dialog = SettingsDialog(self.window, self.prefs, self.ledger.path)

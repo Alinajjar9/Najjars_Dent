@@ -120,6 +120,7 @@ def _copy_records(source: sqlite3.Connection, target: sqlite3.Connection) -> Non
     """Import data into our schema. Never install code or triggers from a backup."""
     tables = {
         "doctors": ["id", "name", "name_key", "archived"],
+        "month_statuses": ["doctor_id", "period", "status"],
         "sheets": ["id", "doctor_id", "period", "column_layout"],
         "revisions": [
             "sheet_id",
@@ -134,6 +135,8 @@ def _copy_records(source: sqlite3.Connection, target: sqlite3.Connection) -> Non
         target.execute(f"DELETE FROM {table}")
     for table, supported in tables.items():
         available = {r[1] for r in source.execute(f"PRAGMA table_info({table})")}
+        if table == "month_statuses" and not available:
+            continue  # Backups made before manual month colors have no marks.
         if available.difference(supported):
             raise sqlite3.DataError("This backup uses an unsupported ledger format.")
         columns = [field for field in supported if field in available]

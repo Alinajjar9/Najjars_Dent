@@ -1,8 +1,9 @@
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, QPointF, QRectF, QSignalBlocker, Qt
+from PySide6.QtCore import QEvent, QLocale, QPointF, QRectF, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import APP_VERSION
 from ..models import format_vat_rate
 from ..preferences import MAX_SCALE, MIN_SCALE, Preferences
 from .common import button, label
@@ -133,7 +135,31 @@ class SettingsDialog(QDialog):
             divider.setObjectName("sectionRule")
             divider.setFixedHeight(1)
             grid.addWidget(divider, row, 0, 1, 3)
-        layout.addWidget(dialog_buttons(self, "Save settings"))
+        footer = QHBoxLayout()
+        self.version_label = label(f"Najjar Dent v{APP_VERSION}", "muted")
+        self.version_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        footer.addWidget(self.version_label, 1)
+        footer.addWidget(dialog_buttons(self, "Save settings"))
+        layout.addLayout(footer)
+
+    def event(self, event: QEvent) -> bool:
+        handled = super().event(event)
+        # Fractional Wayland scaling can leave a one-pixel gap between the
+        # backing store and the frame. Repaint once Qt has applied the change.
+        if (
+            event.type()
+            in (
+                QEvent.Type.WindowActivate,
+                QEvent.Type.Resize,
+                QEvent.Type.StyleChange,
+                QEvent.Type.DevicePixelRatioChange,
+            )
+            and self.isVisible()
+            and QApplication.platformName() == "wayland"
+            and not self.devicePixelRatioF().is_integer()
+        ):
+            QTimer.singleShot(0, self, self.repaint)
+        return handled
 
     def _database_controls(self) -> QHBoxLayout:
         controls = QHBoxLayout()

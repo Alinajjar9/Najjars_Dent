@@ -6,13 +6,17 @@ root = Path(SPECPATH)
 source = root / "src"
 package = source / "najjars_dent"
 
+project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+app_version = project["project"]["version"]
+version_file = Path(workpath) / "VERSION"
+version_file.write_text(app_version, encoding="utf-8")
+
 version_info = None
 if sys.platform == "win32":
     from packaging.version import Version
     from PyInstaller.utils.win32 import versioninfo
 
-    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
-    version = Version(project["project"]["version"])
+    version = Version(app_version)
     windows_version = (version.major, version.minor, version.micro, 0)
     version_info = versioninfo.VSVersionInfo(
         versioninfo.FixedFileInfo(filevers=windows_version, prodvers=windows_version),
@@ -37,7 +41,10 @@ if sys.platform == "win32":
 analysis = Analysis(
     [str(package / "__main__.py")],
     pathex=[str(source)],
-    datas=[(str(package / "assets"), "najjars_dent/assets")],
+    datas=[
+        (str(package / "assets"), "najjars_dent/assets"),
+        (str(version_file), "najjars_dent"),
+    ],
 )
 archive = PYZ(analysis.pure)
 EXE(

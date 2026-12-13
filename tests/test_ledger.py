@@ -103,6 +103,60 @@ class LedgerTests(unittest.TestCase):
             self.ledger.save(self.sheet, self.first, "Note edited", note="Stale edit")
         self.assertEqual(self.ledger.revision(self.sheet), latest)
 
+    def test_manual_month_status_is_independent_of_worksheets_and_payments(self):
+        doctor_id = self.doctor.id
+        other = self.ledger.open_doctor("Other")
+        self.ledger.set_month_status(doctor_id, "2027-01", "unpaid")
+        self.ledger.set_month_status(doctor_id, "2027-01", "partial")
+        self.ledger.set_month_status(doctor_id, "2028-01", "paid")
+        self.assertEqual(self.ledger.sheets(doctor_id), [self.sheet])
+        self.assertEqual(self.ledger.revision(self.sheet), self.first)
+        self.assertEqual(self.ledger.month_statuses(other.id), {})
+        self.ledger.save(
+            self.sheet,
+            self.first,
+            "Payment added",
+            payments=(Payment(100, "Cash", "2027-01-03"),),
+        )
+        reopened = Ledger(self.ledger.path)
+        self.addCleanup(reopened.close)
+        self.assertEqual(
+            reopened.month_statuses(doctor_id),
+            {"2027-01": "partial", "2028-01": "paid"},
+        )
+        reopened.set_month_status(doctor_id, "2027-01", None)
+        self.assertEqual(reopened.month_statuses(doctor_id), {"2028-01": "paid"})
+        self.assertEqual(reopened.revision(self.sheet).paid, 100)
+        self.assertEqual(len(reopened.history(self.sheet)), 2)
+
+    def test_month_status_validation_archive_and_deletion(self):
+        doctor_id = self.doctor.id
+        for period, status in (
+            ("2027-1", "paid"),
+            ("2027-13", None),
+            ("2027-01", "other"),
+        ):
+            with (
+                self.subTest(period=period, status=status),
+                self.assertRaises(ValueError),
+            ):
+                self.ledger.set_month_status(doctor_id, period, status)
+        self.ledger.set_month_status(doctor_id, "2027-01", "unpaid")
+        self.ledger.archive_doctor(self.doctor)
+        with self.assertRaises(LookupError):
+            self.ledger.month_statuses(doctor_id)
+        with self.assertRaises(LookupError):
+            self.ledger.set_month_status(doctor_id, "2027-01", None)
+        self.ledger.restore_doctor(self.doctor)
+        self.assertEqual(self.ledger.month_statuses(doctor_id), {"2027-01": "unpaid"})
+        self.ledger.archive_doctor(self.doctor)
+        self.ledger.delete_archived_doctor(self.doctor, "Demo")
+        self.assertIsNone(
+            self.ledger.connection.execute("SELECT 1 FROM month_statuses").fetchone()
+        )
+        with self.assertRaises(LookupError):
+            self.ledger.set_month_status(doctor_id, "2027-01", "paid")
+
     def test_archive_survives_restart_and_restore_preserves_all_versions(self):
         complete = self.ledger.save(
             self.sheet,
@@ -205,6 +259,17 @@ class LedgerTests(unittest.TestCase):
         other.restore_doctor(self.doctor)
         self.assertEqual(other.sheets(self.doctor.id), [self.sheet])
         self.assertEqual(other.revision(self.sheet), self.first)
+
+    def test_upgrade_adds_month_statuses_to_existing_ledger(self):
+        with self.ledger.connection as db:
+            db.execute("DROP TABLE month_statuses")
+        self.ledger.close()
+        upgraded = Ledger(self.ledger.path)
+        self.addCleanup(upgraded.close)
+        self.assertEqual(upgraded.month_statuses(self.doctor.id), {})
+        self.assertEqual(upgraded.revision(self.sheet), self.first)
+        upgraded.set_month_status(self.doctor.id, "2027-01", "paid")
+        self.assertEqual(upgraded.month_statuses(self.doctor.id), {"2027-01": "paid"})
 
     def test_legacy_doctors_start_active(self):
         # Reproduce the older schema on this test's disposable populated ledger.
