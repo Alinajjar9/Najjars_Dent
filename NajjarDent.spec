@@ -40,20 +40,14 @@ analysis = Analysis(
     datas=[(str(package / "assets"), "najjars_dent/assets")],
 )
 archive = PYZ(analysis.pure)
-executable = EXE(
+EXE(
     archive,
     analysis.scripts,
+    analysis.binaries,
+    analysis.datas,
     [],
-    exclude_binaries=True,
     name="NajjarDent",
     console=False,
     upx=False,
     version=version_info,
-)
-COLLECT(
-    executable,
-    analysis.binaries,
-    analysis.datas,
-    upx=False,
-    name="NajjarDent",
 )

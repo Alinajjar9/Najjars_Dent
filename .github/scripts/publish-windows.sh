@@ -2,13 +2,12 @@
 set -euo pipefail
 
 tag="v$VERSION"
-asset="NajjarDent-$VERSION-windows-x64.zip"
+asset="NajjarDent.exe"
+binary="dist/$asset"
 title="Najjar Dent $tag"
 revision=$(git rev-parse HEAD)
 
-# Download the original archive so the release and the Actions download are identical.
-gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$asset"
-printf '%s  %s\n' "${ARTIFACT_DIGEST#sha256:}" "$asset" | sha256sum --check
+printf '%s  %s\n' "${ARTIFACT_DIGEST#sha256:}" "$binary" | sha256sum --check
 
 # A normal tag push is repeatable and rejects a different commit for the same version.
 git push origin "HEAD:refs/tags/$tag"
@@ -24,10 +23,10 @@ if release=$(gh release view "$tag" --json isDraft,assets,name,targetCommitish);
 
   existing=$(jq -c --arg asset "$asset" '.assets[] | select(.name == $asset)' <<< "$release")
   if [[ -z "$existing" ]]; then
-    gh release upload "$tag" "$asset"
+    gh release upload "$tag" "$binary"
   elif jq -e '.state == "starter" and .size == 0' <<< "$existing" > /dev/null; then
     # GitHub can leave an empty placeholder after an interrupted upload.
-    gh release upload "$tag" "$asset" --clobber
+    gh release upload "$tag" "$binary" --clobber
   elif ! jq -e '.state == "uploaded" and .size > 0' <<< "$existing" > /dev/null; then
     echo "Check the incomplete asset $asset on release $tag before retrying." >&2
     exit 1
@@ -37,9 +36,9 @@ if release=$(gh release view "$tag" --json isDraft,assets,name,targetCommitish);
     gh release edit "$tag" --draft=false --verify-tag
   fi
 else
-  gh release create "$tag" "$asset" --verify-tag --target "$revision" \
+  gh release create "$tag" "$binary" --verify-tag --target "$revision" \
     --title "$title" \
-    --notes "Download **$asset** and extract the entire ZIP. Open **NajjarDent.exe** with the **_internal** folder beside it."
+    --notes "Download **$asset** under **Assets** and run it on Windows x64. The executable includes Python and Qt."
 fi
 
 printf '### [%s](%s/%s/releases/tag/%s)\n\nDownload **%s** under **Assets**.\n' \
