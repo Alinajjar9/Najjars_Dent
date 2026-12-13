@@ -47,6 +47,7 @@ EXE(
     analysis.datas,
     [],
     name="NajjarDent",
+    icon=str(package / "assets" / "tooth.png") if sys.platform == "win32" else None,
     console=False,
     upx=False,
     version=version_info,
