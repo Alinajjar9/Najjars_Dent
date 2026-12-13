@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -128,6 +129,59 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(reopened.revision(self.sheet), complete)
         self.assertEqual(reopened.revision(self.sheet, 1), self.first)
         self.assertEqual(len(reopened.history(self.sheet)), 2)
+
+    def test_delete_removes_only_selected_doctor_and_all_their_history(self):
+        self.ledger.save(self.sheet, self.first, "Note added", note="Remove this")
+        february = self.ledger.open_sheet(self.doctor.id, "2027-02")
+        other = self.ledger.open_doctor("Other")
+        kept = self.ledger.open_sheet(other.id, self.sheet.period)
+        original = self.ledger.revision(kept)
+        self.ledger.archive_doctor(other)
+        self.ledger.archive_doctor(self.doctor)
+
+        deleted = self.ledger.delete_archived_doctor(self.doctor, "Demo")
+        self.assertCountEqual(deleted, [self.sheet, february])
+        self.ledger.compact()
+        reopened = Ledger(self.ledger.path)
+        self.addCleanup(reopened.close)
+        self.assertEqual(reopened.doctors(archived=True), [other])
+        rows = reopened.connection.execute("SELECT sheet_id FROM revisions")
+        self.assertEqual(rows.fetchall(), [(kept.id,)])
+        reopened.restore_doctor(other)
+        self.assertEqual(reopened.revision(kept), original)
+
+        fresh = reopened.open_doctor("Demo")
+        self.assertNotEqual(fresh.id, self.doctor.id)
+        self.assertEqual(reopened.sheets(fresh.id), [])
+        reopened.archive_doctor(fresh)
+        with self.assertRaises(LookupError):
+            reopened.delete_archived_doctor(self.doctor, "Demo")
+        self.assertEqual(reopened.doctors(archived=True), [fresh])
+
+    def test_delete_requires_archived_identity_and_exact_confirmation(self):
+        with self.assertRaises(LookupError):
+            self.ledger.delete_archived_doctor(self.doctor, "Demo")
+        self.ledger.archive_doctor(self.doctor)
+        for text in ("", "demo", "Demo "):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                self.ledger.delete_archived_doctor(self.doctor, text)
+        wrong = replace(self.doctor, name="Other")
+        with self.assertRaises(LookupError):
+            self.ledger.delete_archived_doctor(wrong, wrong.name)
+        self.ledger.restore_doctor(self.doctor)
+        self.assertEqual(self.ledger.revision(self.sheet), self.first)
+
+    def test_failed_delete_rolls_back_worksheets_and_history(self):
+        self.ledger.archive_doctor(self.doctor)
+        self.ledger.connection.execute("""
+            CREATE TEMP TRIGGER block_delete BEFORE DELETE ON doctors
+            BEGIN SELECT RAISE(ABORT, 'blocked'); END
+        """)
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "blocked"):
+            self.ledger.delete_archived_doctor(self.doctor, "Demo")
+        self.ledger.restore_doctor(self.doctor)
+        self.assertEqual(self.ledger.sheets(self.doctor.id), [self.sheet])
+        self.assertEqual(self.ledger.revision(self.sheet), self.first)
 
     def test_stale_window_cannot_read_or_change_archived_data(self):
         other = Ledger(self.ledger.path)

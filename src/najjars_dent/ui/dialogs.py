@@ -63,10 +63,12 @@ class DoctorDialog(QDialog):
         super().accept()
 
 
-class ArchiveDoctorDialog(QDialog):
-    def __init__(self, parent: QWidget, doctor_name: str, sheet_count: int):
+class DoctorConfirmationDialog(QDialog):
+    def __init__(
+        self, parent: QWidget, doctor_name: str, action: str, title: str, warning: str
+    ):
         super().__init__(parent)
-        self.setWindowTitle("Archive doctor")
+        self.setWindowTitle(action)
         self.setMinimumWidth(500)
         self.doctor_name = doctor_name
         self.confirmation = QLineEdit()
@@ -76,26 +78,22 @@ class ArchiveDoctorDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 26, 28, 26)
         layout.setSpacing(15)
-        layout.addWidget(label("Archive this doctor?", "dialogTitle"))
+        layout.addWidget(label(title, "dialogTitle"))
         name = label(doctor_name, "sectionTitle")
         name.setWordWrap(True)
         layout.addWidget(name)
-        worksheets = "worksheet" if sheet_count == 1 else "worksheets"
-        warning = label(
-            f"The app will keep {sheet_count} {worksheets} and all saved history. "
-            "You can restore this doctor at any time from Archived doctors."
-        )
-        warning.setWordWrap(True)
-        layout.addWidget(warning)
+        details = label(warning)
+        details.setWordWrap(True)
+        layout.addWidget(details)
         layout.addWidget(label("Type the doctor’s exact name to confirm", "fieldLabel"))
         layout.addWidget(self.confirmation)
 
         controls = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
-        self.archive_button = controls.addButton(
-            "Archive doctor", QDialogButtonBox.ButtonRole.AcceptRole
+        self.confirm_button = controls.addButton(
+            action, QDialogButtonBox.ButtonRole.AcceptRole
         )
-        self.archive_button.setObjectName("danger")
-        self.archive_button.setEnabled(False)
+        self.confirm_button.setObjectName("danger")
+        self.confirm_button.setEnabled(False)
         controls.accepted.connect(self.accept)
         controls.rejected.connect(self.reject)
         self.confirmation.textChanged.connect(self._check_confirmation)
@@ -103,11 +101,38 @@ class ArchiveDoctorDialog(QDialog):
         self.confirmation.setFocus()
 
     def _check_confirmation(self, text: str) -> None:
-        self.archive_button.setEnabled(text == self.doctor_name)
+        self.confirm_button.setEnabled(text == self.doctor_name)
 
     def accept(self) -> None:
         if self.confirmation.text() == self.doctor_name:
             super().accept()
+
+
+class ArchiveDoctorDialog(DoctorConfirmationDialog):
+    def __init__(self, parent: QWidget, doctor_name: str, sheet_count: int):
+        worksheets = "worksheet" if sheet_count == 1 else "worksheets"
+        super().__init__(
+            parent,
+            doctor_name,
+            "Archive doctor",
+            "Archive this doctor?",
+            f"The app will keep {sheet_count} {worksheets} and all saved history. "
+            "You can restore this doctor from Archived doctors.",
+        )
+
+
+class DeleteDoctorDialog(DoctorConfirmationDialog):
+    def __init__(self, parent: QWidget, doctor_name: str, sheet_count: int):
+        worksheets = "worksheet" if sheet_count == 1 else "worksheets"
+        super().__init__(
+            parent,
+            doctor_name,
+            "Delete permanently",
+            "Permanently delete this doctor?",
+            f"This removes the doctor, {sheet_count} {worksheets}, all entries, notes, "
+            "payments, history and pending drafts from this ledger. You can’t undo this. "
+            "Existing backups and exported PDFs may still contain this data.",
+        )
 
 
 class WorkEditor(QPlainTextEdit):

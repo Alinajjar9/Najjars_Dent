@@ -1,6 +1,6 @@
 [project]
 name = "najjars-dent"
-version = "0.1.0"
+version = "0.2.0"
 description = "A local monthly worksheet ledger for dental lab work"
 readme = "README.md"
 authors = [

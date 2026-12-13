@@ -21,10 +21,10 @@ from ..ledger import Ledger, SheetChanged
 from ..models import Doctor, Entry, Payment, Revision, Sheet
 from ..pdf import export_pdf
 from ..preferences import Preferences
-from .backups import AutomaticBackups, BackupDialog
+from .backups import AutomaticBackups, BackupDialog, busy_cursor
 from .catalog import DoctorsPage, MonthsPage
 from .common import brand_image, label
-from .dialogs import ArchiveDoctorDialog, DoctorDialog
+from .dialogs import ArchiveDoctorDialog, DeleteDoctorDialog, DoctorDialog
 from .drafts import DraftStore
 from .editors import open_editor
 from .history import HistoryDialog
@@ -94,6 +94,7 @@ class MainWindow(QMainWindow):
         self.settings_button.clicked.connect(self.open_settings)
         self.doctors.add_button.clicked.connect(self.add_doctor)
         self.doctors.archive_button.clicked.connect(self.archive_doctor)
+        self.doctors.delete_button.clicked.connect(self.delete_archived_doctor)
         self.doctors.restore_button.clicked.connect(self.restore_doctor)
         self.doctors.toggle_archive_button.clicked.connect(
             lambda: self.show_doctors(archived=not self.doctors.archived)
@@ -194,6 +195,46 @@ class MainWindow(QMainWindow):
             return
         self.doctor = doctor
         self.show_doctors()
+
+    def delete_archived_doctor(self) -> None:
+        doctor = self.doctors.selected_doctor
+        if doctor is None or not self.doctors.archived:
+            return
+        try:
+            count = self.ledger.archived_sheet_count(doctor)
+            dialog = DeleteDoctorDialog(self, doctor.name, count)
+            dialog.finished.connect(dialog.deleteLater)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            with busy_cursor():
+                self.backups.wait()
+                sheets = self.ledger.delete_archived_doctor(
+                    doctor, dialog.confirmation.text()
+                )
+        except (sqlite3.Error, LookupError, ValueError) as error:
+            QMessageBox.warning(self, "Couldn’t delete doctor", str(error))
+            self.show_doctors(archived=True)
+            return
+
+        # These steps run only after the ledger transaction has committed.
+        warnings = []
+        with busy_cursor():
+            try:
+                self.ledger.compact()
+            except sqlite3.Error as error:
+                warnings.append(f"Couldn’t compact the database. {error}")
+            draft_errors = 0
+            for sheet in sheets:
+                try:
+                    if self.drafts.read(sheet) is not None:
+                        self.drafts.discard(sheet)
+                except OSError:
+                    draft_errors += 1
+            if draft_errors:
+                warnings.append(f"Check remaining drafts in {self.drafts.folder}.")
+        self.show_doctors(archived=True)
+        if warnings:
+            QMessageBox.warning(self, "Doctor deleted", "\n".join(warnings))
 
     def open_month(self, period: str) -> None:
         doctor = self.doctor

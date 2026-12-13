@@ -73,9 +73,11 @@ class DoctorsPage(QWidget):
         actions = QHBoxLayout(self.actions)
         actions.setContentsMargins(12, 9, 12, 9)
         self.archive_button = button("Archive doctor", "quietDanger")
+        self.delete_button = button("Delete permanently", "quietDanger")
         self.restore_button = button("Restore doctor", "primary")
         self.open_button = button("Open doctor →", "primary")
         actions.addWidget(self.archive_button)
+        actions.addWidget(self.delete_button)
         actions.addStretch()
         actions.addWidget(self.open_button)
         actions.addWidget(self.restore_button)
@@ -99,6 +101,7 @@ class DoctorsPage(QWidget):
         )
         self.add_button.setVisible(not archived)
         self.archive_button.setVisible(not archived)
+        self.delete_button.setVisible(archived)
         self.open_button.setVisible(not archived)
         self.restore_button.setVisible(archived)
         self.empty_message.setText(
@@ -129,6 +132,7 @@ class DoctorsPage(QWidget):
         selected = self.selected_doctor is not None
         self.open_button.setEnabled(selected and not self.archived)
         self.archive_button.setEnabled(selected and not self.archived)
+        self.delete_button.setEnabled(selected and self.archived)
         self.restore_button.setEnabled(selected and self.archived)
 
 

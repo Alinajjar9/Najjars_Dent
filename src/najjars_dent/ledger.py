@@ -135,6 +135,48 @@ class Ledger:
     def restore_doctor(self, doctor: Doctor) -> None:
         self._set_archived(doctor, False)
 
+    def _archived_sheets(self, doctor: Doctor) -> list[Sheet]:
+        rows = self.connection.execute(
+            "SELECT s.id, d.id, s.period FROM doctors AS d "
+            "LEFT JOIN sheets AS s ON s.doctor_id = d.id "
+            "WHERE d.id = ? AND d.name = ? AND d.archived = 1",
+            (doctor.id, doctor.name),
+        ).fetchall()
+        if not rows:
+            raise LookupError(
+                "The archived doctor list has changed. Select a doctor again."
+            )
+        return [Sheet(*row) for row in rows if row[0] is not None]
+
+    def archived_sheet_count(self, doctor: Doctor) -> int:
+        return len(self._archived_sheets(doctor))
+
+    def delete_archived_doctor(self, doctor: Doctor, confirmation: str) -> list[Sheet]:
+        """Delete one archived record atomically and return its sheets for draft cleanup."""
+        if confirmation != doctor.name:
+            raise ValueError("Type the doctor’s exact name to confirm.")
+        with self.connection as db:
+            db.execute("BEGIN IMMEDIATE")
+            # Recheck the selection under the write lock after the confirmation dialog.
+            sheets = self._archived_sheets(doctor)
+            db.execute(
+                "DELETE FROM revisions WHERE sheet_id IN "
+                "(SELECT id FROM sheets WHERE doctor_id = ?)",
+                (doctor.id,),
+            )
+            db.execute("DELETE FROM sheets WHERE doctor_id = ?", (doctor.id,))
+            result = db.execute(
+                "DELETE FROM doctors WHERE id = ? AND name = ? AND archived = 1",
+                (doctor.id, doctor.name),
+            )
+            if result.rowcount != 1:
+                raise LookupError("The doctor could not be deleted.")
+        return sheets
+
+    def compact(self) -> None:
+        """Release unused disk space after a committed deletion."""
+        self.connection.execute("VACUUM")
+
     def _set_archived(self, doctor: Doctor, archived: bool) -> None:
         with self.connection:
             result = self.connection.execute(

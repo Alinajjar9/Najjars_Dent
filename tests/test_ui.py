@@ -24,7 +24,8 @@ from najjars_dent.ledger import Ledger
 from najjars_dent.models import DEFAULT_VAT_RATE, Entry, Payment
 from najjars_dent.pdf import export_pdf
 from najjars_dent.preferences import Preferences
-from najjars_dent.ui.dialogs import EntryDialog
+from najjars_dent.ui.dialogs import ArchiveDoctorDialog, DeleteDoctorDialog, EntryDialog
+from najjars_dent.ui.drafts import Draft
 from najjars_dent.ui.editors import open_editor
 from najjars_dent.ui.history import HistoryDialog
 from najjars_dent.ui.main_window import MainWindow
@@ -56,6 +57,54 @@ class DesktopTests(unittest.TestCase):
         return Preferences(
             QSettings(str(self.root / "settings.ini"), QSettings.Format.IniFormat)
         )
+
+    def test_permanent_delete_requires_a_second_exact_name_and_cleans_up(self):
+        sheet = self.window.sheet
+        drafts = self.window.drafts
+        drafts._write(sheet, Draft(1, "note", None, {"note": "Unfinished"}))
+        page = self.window.doctors
+        self.window.show_doctors()
+        self.assertFalse(page.delete_button.isVisible())
+
+        def confirm(dialog):
+            dialog.confirmation.setText("Demo")
+            dialog.confirm_button.click()
+            return dialog.result()
+
+        with patch.object(ArchiveDoctorDialog, "exec", new=confirm):
+            page.archive_button.click()
+        page.toggle_archive_button.click()
+        self.assertTrue(page.delete_button.isVisible())
+        self.assertTrue(page.delete_button.isEnabled())
+        self.assertFalse(page.archive_button.isVisible())
+
+        def cancel(dialog):
+            self.assertEqual(dialog.confirmation.text(), "")
+            for text in ("demo", "Demo "):
+                dialog.confirmation.setText(text)
+                self.assertFalse(dialog.confirm_button.isEnabled())
+                dialog.accept()
+                self.assertEqual(dialog.result(), QDialog.DialogCode.Rejected)
+            dialog.confirmation.setText("Demo")
+            self.assertTrue(dialog.confirm_button.isEnabled())
+            dialog.reject()
+            return dialog.result()
+
+        with patch.object(DeleteDoctorDialog, "exec", new=cancel):
+            page.delete_button.click()
+        self.assertEqual(self.ledger.doctors(archived=True), [self.doctor])
+        self.assertIsNotNone(drafts.read(sheet))
+        with (
+            patch.object(DeleteDoctorDialog, "exec", new=confirm),
+            patch.object(self.ledger, "compact", wraps=self.ledger.compact) as compact,
+        ):
+            page.delete_button.click()
+        compact.assert_called_once()
+        self.assertIsNone(drafts.read(sheet))
+        self.assertEqual(self.ledger.doctors(archived=True), [])
+        self.assertTrue(page.archived)
+        self.assertTrue(page.empty_message.isVisible())
+        self.assertFalse(page.delete_button.isEnabled())
 
     def test_theme_immediate_and_pdf_preferences_saved_separately(self):
         dialog = SettingsDialog(self.window, self.prefs, self.ledger.path)

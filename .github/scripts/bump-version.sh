@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-pr_number=$1
-if [[ ! "$pr_number" =~ ^[1-9][0-9]*$ ]]; then
-  echo "Expected a pull request number." >&2
-  exit 1
+# A push that already sets a new version (including the first release) uses it as-is.
+if [[ "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+  old_version=$(git show "$BEFORE:pyproject.toml" |
+    python3 -c 'import sys, tomllib; print(tomllib.load(sys.stdin.buffer)["project"]["version"])')
+  pushed_version=$(uv version --short)
+  if [[ "$pushed_version" != "$old_version" ]]; then
+    printf 'revision=%s\n' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+    exit 0
+  fi
 fi
-trailer="Version-Bump-PR: $pr_number"
+trailer="Version-Bump-For: $GITHUB_SHA"
 
 for attempt in {1..5}; do
   git fetch --no-tags origin main
   base=$(git rev-parse FETCH_HEAD)
-  # A rerun should build the same version even if other PRs have merged since.
+  # A rerun should reuse the commit assigned to this push.
   previous=$(git log "$base" --first-parent -1 --format=%H --grep="^$trailer$")
   if [[ -n "$previous" ]]; then
     printf 'revision=%s\n' "$previous" >> "$GITHUB_OUTPUT"
@@ -19,7 +24,12 @@ for attempt in {1..5}; do
   fi
 
   git switch --detach "$base"
-  uv version --bump minor --no-sync
+  current=$(uv version --short)
+  bump="patch"
+  if (( ${current##*.} >= 9 )); then
+    bump=minor
+  fi
+  uv version --bump "$bump" --no-sync
   version=$(uv version --short)
   git add -- pyproject.toml uv.lock
   git -c user.name='github-actions[bot]' \
@@ -39,5 +49,5 @@ for attempt in {1..5}; do
   echo "Main advanced during attempt $attempt. Retrying from the latest commit."
 done
 
-echo "Main kept advancing. Rerun this job to bump the version for PR #$pr_number." >&2
+echo "Main kept advancing. Rerun this job to bump the version for $GITHUB_SHA." >&2
 exit 1

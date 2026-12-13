@@ -16,7 +16,7 @@ uv run najjars-dent
 
 Open the [latest GitHub release](https://github.com/Alinajjar9/Najjars_Dent/releases/latest) and download `NajjarDent.exe` under **Assets**. Run it directly on Windows x64. The single executable includes Python, Qt and the app assets.
 
-Each pull request merged into `main` bumps the minor version (for example, `0.1.0` to `0.2.0`) in `pyproject.toml` and `uv.lock`. After the Windows tests and startup check pass, **Package Windows** publishes the EXE under a tag such as `v0.2.0`. GitHub Actions needs permission to push the version commit to `main` and create the tag and release.
+Each push to `main`, including a merged pull request, advances the patch version from `0.2.0` through `0.2.9`, then rolls over to `0.3.0`. A push that already sets a new version uses that version. **Package Windows** runs the Windows tests and startup check, publishes the EXE, and verifies its checksum before deleting older Windows releases. Git tags are kept. GitHub Actions needs permission to push version commits to `main` and manage tags and releases.
 
 To publish the current version, choose **Actions → Package Windows → Run workflow** on `main` with **Publish the Windows EXE to GitHub Releases** checked. Each version tag identifies one commit. For a test build, clear the checkbox and download the EXE from the run's **Artifacts** section.
 
@@ -29,6 +29,7 @@ uv run --locked --group packaging pyinstaller --noconfirm --clean NajjarDent.spe
 ## Use the ledger
 
 1. On **Doctors**, select a doctor and choose **Open doctor**, or choose **Add doctor**. **Archive doctor** hides a doctor after you type the exact name. To bring back all their months and history, choose **Archived doctors**, select the name and click **Restore doctor**.
+   To remove an archived doctor, select **Archived doctors → Delete permanently** and type the name again exactly as shown. This deletes their worksheets, entries, history, notes, payments and pending drafts, then compacts the database to reclaim space. You can reuse the name for a new, empty record. Existing backups, separately retained draft copies and exported PDFs may still contain the old data.
 2. Select a year and month. An empty month creates a new worksheet. A saved month opens where you left off.
 3. **Add entry** opens the same six fields on every sheet. Enter the patient, work type, number of teeth, net price, entry date and exit date. You can mix Hebrew and English, write several lines of work, and enter a tooth count like `1 + 1`. Both dates are optional and use `DD/MM/YYYY`. Older worksheets show the original date as the entry date.
 4. Double-click an entry to edit it, or select it and choose **Edit** or **Remove**.
